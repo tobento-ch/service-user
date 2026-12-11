@@ -23,6 +23,9 @@ A user and address interface for PHP applications.
     - [Addressable](#addressable)
     - [Address Aware Interface](#address-aware-interface)
     - [User Aware Interface](#user-aware-interface)
+    - [Current Addresses](#current-addresses)
+        - [Session Addresses](#session-addresses)
+        - [In Memory Addresses](#in-memory-addresses)
 - [Credits](#credits)
 ___
 
@@ -42,10 +45,13 @@ composer require tobento/service-user
 
 - Framework-agnostic, will work with any project
 - Decoupled design
+- Current addresses kept across requests, e.g. for a checkout
 
 # Documentation
 
 ## User
+
+The user represents a person using the application, with its data and its [addresses](#addressable).
 
 ### Create User
 
@@ -223,6 +229,8 @@ var_dump($user->greeting());
 ```
 
 ## Address
+
+The address is a postal and contact address, such as the payment or shipping address of a user, with its name, street, postcode, city, country and contact data. Addresses are immutable. The ```with``` methods return a changed copy.
 
 ### Create Address
 
@@ -505,6 +513,8 @@ $address = $address->withGreeting(
 
 ## Addresses
 
+The addresses are a collection of addresses by key, such as ```payment``` and ```shipping```, for instance the addresses of a user account or the [current addresses](#current-addresses) of a visitor.
+
 ### Create Addresses
 
 ```php
@@ -748,6 +758,8 @@ $addresses = $addresses->group('addressbook');
 
 ## Addressable
 
+The addressable interface is for objects having addresses, such as the user with the addresses of its account. These are stored with the user, unlike the [current addresses](#current-addresses) of a visitor.
+
 ```php
 use Tobento\Service\User\User;
 use Tobento\Service\User\Addressable;
@@ -810,6 +822,8 @@ var_dump($user->hasAddress(
 
 ## Address Aware Interface
 
+The address aware interface is for objects which can be represented by an address, such as a user, a customer or a company, for instance to prefill a form or to print a letter.
+
 ```php
 use Tobento\Service\User\AddressAwareInterface;
 use Tobento\Service\User\AddressInterface;
@@ -842,6 +856,8 @@ var_dump($user->toAddress()->key());
 
 ## User Aware Interface
 
+The user aware interface is for objects which can be represented by a user, such as an order with its customer, for instance to notify it like a user.
+
 ```php
 use Tobento\Service\User\UserAwareInterface;
 use Tobento\Service\User\UserInterface;
@@ -855,6 +871,89 @@ interface UserAwareInterface
      */
     public function toUser(): UserInterface;
 }
+```
+
+## Current Addresses
+
+The current addresses are the addresses of the current visitor kept across requests, such as the shipping and payment address of a checkout or the address of a form. They are not the addresses of the user account, which are the [addresses](#addressable) of the user.
+
+The ```CurrentAddressesInterface``` extends the [Addresses Interface](#addresses-interface) without new methods. It marks the current addresses, so a container can bind them apart from other addresses.
+
+The keys are set by the caller, such as ```checkout.payment``` or ```form.contact```. The caller deletes its own keys when done, so the addresses of others are kept.
+
+Addresses are immutable. A changed address is saved by adding it again, as the address with the same key gets replaced.
+
+### Session Addresses
+
+The session addresses are stored in the session. They are loaded on the first access, not on creation, as the session may not be started yet. The addresses are written to the session on ```add``` and ```delete```, so no separate save is needed.
+
+First, install the session service:
+
+```
+composer require tobento/service-session
+```
+
+```php
+use Tobento\Service\Session\Session;
+use Tobento\Service\User\AddressFactory;
+use Tobento\Service\User\CurrentAddressesInterface;
+use Tobento\Service\User\SessionAddresses;
+
+$session = new Session(name: 'sess');
+$session->start();
+
+$currentAddresses = new SessionAddresses(
+    session: $session,
+    // the session key the addresses are stored at:
+    key: 'current_addresses',
+    // null|AddressFactoryInterface:
+    addressFactory: new AddressFactory(),
+);
+
+var_dump($currentAddresses instanceof CurrentAddressesInterface);
+// bool(true)
+
+// add an address, written to the session:
+$currentAddresses->add(
+    $currentAddresses->create(['key' => 'checkout.payment', 'email' => 'info@example.com']),
+);
+
+// on a later request:
+$paymentAddress = $currentAddresses->get(key: 'checkout.payment');
+
+var_dump($paymentAddress->email());
+// string(16) "info@example.com"
+
+// change an address by adding a changed copy:
+$currentAddresses->add($paymentAddress->withPostcode('8000'));
+
+// delete it when done, e.g. after the order:
+$currentAddresses->delete(key: 'checkout.payment');
+```
+
+Unlike the [Addresses](#addresses-interface), the ```get``` method of a missing key returns an empty address with the key, which is not stored. Reading does not change the addresses:
+
+```php
+$shippingAddress = $currentAddresses->get(key: 'checkout.shipping');
+
+var_dump($currentAddresses->has(key: 'checkout.shipping'));
+// bool(false)
+```
+
+Check out the [Addresses Interface](#addresses-interface) to learn more about the methods.
+
+### In Memory Addresses
+
+The in memory addresses are kept for the current request only, for instance in tests:
+
+```php
+use Tobento\Service\User\CurrentAddressesInterface;
+use Tobento\Service\User\InMemoryAddresses;
+
+$currentAddresses = new InMemoryAddresses();
+
+var_dump($currentAddresses instanceof CurrentAddressesInterface);
+// bool(true)
 ```
 
 # Credits
